@@ -50,13 +50,13 @@ const flowersData = [
     }
 ];
 
-const garden = document.getElementById('garden');
-const messageBox = document.getElementById('messageBox');
-const messageText = document.getElementById('messageText');
-const messageIcon = document.getElementById('messageIcon');
-const audioPlayer = document.getElementById('audioPlayer');
-const progressFill = document.getElementById('progressFill');
-const progressText = document.getElementById('progressText');
+const garden         = document.getElementById('garden');
+const messageBox     = document.getElementById('messageBox');
+const messageText    = document.getElementById('messageText');
+const messageIcon    = document.getElementById('messageIcon');
+const audioPlayer    = document.getElementById('audioPlayer');
+const progressFill   = document.getElementById('progressFill');
+const progressText   = document.getElementById('progressText');
 
 let floresTocadas = 0;
 const totalFlores = flowersData.length;
@@ -67,11 +67,15 @@ flowersData.forEach((flower, index) => {
     flowerDiv.className = `flower ${index === 6 ? 'flower-7' : ''}`;
     flowerDiv.setAttribute('data-index', index);
     flowerDiv.setAttribute('data-numero', flower.numero);
-    
+    // Accesibilidad
+    flowerDiv.setAttribute('role', 'button');
+    flowerDiv.setAttribute('tabindex', '0');
+    flowerDiv.setAttribute('aria-label', `Flor número ${flower.numero}`);
+
     flowerDiv.innerHTML = `
-        <div class="flower-number">${flower.numero}</div>
-        <div class="flower-glow"></div>
-        <svg viewBox="0 0 100 100" width="100%" height="100%">
+        <div class="flower-number" aria-hidden="true">${flower.numero}</div>
+        <div class="flower-glow" aria-hidden="true"></div>
+        <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true">
             <circle class="petal" cx="50" cy="30" r="18"/>
             <circle class="petal" cx="70" cy="45" r="18"/>
             <circle class="petal" cx="65" cy="70" r="18"/>
@@ -82,127 +86,144 @@ flowersData.forEach((flower, index) => {
             <circle cx="45" cy="45" r="2" fill="#fff"/>
         </svg>
     `;
-    
-    flowerDiv.addEventListener('click', () => {
+
+    const manejarClick = () => {
         const numeroFlor = parseInt(flowerDiv.getAttribute('data-numero'));
-        
+
         // Si ya completó todas las flores, PERMITIR volver a tocarlas
         if (floresTocadas >= totalFlores) {
             reproducirFlor(flower, flowerDiv, numeroFlor);
             return;
         }
-        
+
         // Si NO ha completado todas, verificar orden
         const siguienteFlor = floresTocadas + 1;
-        
+
         if (numeroFlor !== siguienteFlor) {
             messageText.textContent = `🌸 Primero toca la flor ${siguienteFlor} 🌸`;
             messageIcon.textContent = "⚠️";
             messageBox.classList.add('show');
-            
+
             const florCorrecta = document.querySelector(`[data-numero="${siguienteFlor}"]`);
             if (florCorrecta) {
                 florCorrecta.style.animation = 'none';
-                florCorrecta.offsetHeight;
+                florCorrecta.offsetHeight; // reflow
                 florCorrecta.style.animation = 'brillo 0.8s ease 3';
             }
             return;
         }
-        
-        // Si es la flor correcta en orden, reproducir
+
         reproducirFlor(flower, flowerDiv, numeroFlor);
+    };
+
+    flowerDiv.addEventListener('click', manejarClick);
+    flowerDiv.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            manejarClick();
+        }
     });
-    
+
     garden.appendChild(flowerDiv);
 });
 
-// Función para reproducir flor (separada para poder reutilizarla)
+// Función para reproducir flor
 function reproducirFlor(flower, flowerDiv, numeroFlor) {
-    // Reproducir audio
-    audioPlayer.src = `audio/${flower.archivo}`;
+    // Detener audio anterior antes de cargar el nuevo
+    audioPlayer.pause();
     audioPlayer.currentTime = 0;
+    audioPlayer.src = `audio/${flower.archivo}`;
     audioPlayer.play().catch(e => {
-        console.log("Error al reproducir:", e);
+        console.log("Error al reproducir audio:", e);
+        // Feedback al usuario si el audio falla
+        const textoOriginal = messageText.textContent;
+        messageText.textContent = "⚠️ No se pudo reproducir el audio, pero aquí está tu mensaje 💛";
+        setTimeout(() => {
+            if (messageText.textContent.startsWith("⚠️ No se pudo")) {
+                messageText.textContent = textoOriginal;
+            }
+        }, 3000);
     });
-    
-    // Crear overlay con foto Y frase juntas + BOTÓN X
+
+    // Crear overlay con foto + frase + botón X
     if (flower.imagen) {
         const overlay = document.createElement('div');
         overlay.className = 'photo-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'true');
         overlay.innerHTML = `
             <div class="photo-container">
-                <div class="close-button" id="closePhotoBtn">✕</div>
-                <img src="${flower.imagen}" alt="Foto especial" class="photo-show">
+                <button class="close-button" id="closePhotoBtn" aria-label="Cerrar foto" type="button">✕</button>
+                <img src="${flower.imagen}" alt="Foto especial con frase: ${flower.frase}" class="photo-show">
                 <div class="photo-frase">
                     <p>"${flower.frase}"</p>
                 </div>
-                <div class="photo-icon">${flower.icono}</div>
+                <div class="photo-icon" aria-hidden="true">${flower.icono}</div>
             </div>
         `;
         document.body.appendChild(overlay);
-        
-        // Animar entrada
-        setTimeout(() => {
-            overlay.classList.add('show');
-        }, 100);
-        
-        // Evento para cerrar con la X
-        const closeBtn = overlay.querySelector('#closePhotoBtn');
-        closeBtn.addEventListener('click', () => {
+
+        setTimeout(() => overlay.classList.add('show'), 50);
+
+        let cerrando = false;
+        const cerrarOverlay = () => {
+            if (cerrando) return;
+            cerrando = true;
+
+            // ✅ Pausar el audio al cerrar
+            audioPlayer.pause();
+            audioPlayer.currentTime = 0;
+
             overlay.classList.remove('show');
-            setTimeout(() => {
-                overlay.remove();
-            }, 500);
-        });
-        
-        // Cerrar también haciendo clic fuera de la foto
+            setTimeout(() => overlay.remove(), 450);
+        };
+
+        overlay.querySelector('#closePhotoBtn').addEventListener('click', cerrarOverlay);
+
+        // Cerrar clic fuera
         overlay.addEventListener('click', (e) => {
-            if (e.target === overlay) {
-                overlay.classList.remove('show');
-                setTimeout(() => {
-                    overlay.remove();
-                }, 500);
-            }
+            if (e.target === overlay) cerrarOverlay();
         });
+
+        // Cerrar con tecla ESC
+        const onEsc = (e) => {
+            if (e.key === 'Escape') {
+                cerrarOverlay();
+                document.removeEventListener('keydown', onEsc);
+            }
+        };
+        document.addEventListener('keydown', onEsc);
     }
-    
+
     // Mostrar frase en tarjeta
     messageText.textContent = flower.frase;
     messageIcon.textContent = flower.icono;
     messageBox.classList.add('show');
-    
+
     // Marcar flor como tocada (solo si no ha completado todas)
     if (floresTocadas < totalFlores) {
         flowerDiv.classList.add('touched');
         flowerDiv.style.opacity = '0.8';
-        
-        // Actualizar progreso
+
         floresTocadas++;
         const porcentaje = (floresTocadas / totalFlores) * 100;
         progressFill.style.width = `${porcentaje}%`;
         progressText.textContent = `${floresTocadas}/${totalFlores} flores`;
-        
-        // Animación
+
         flowerDiv.style.transform = 'scale(1.3)';
-        setTimeout(() => {
-            flowerDiv.style.transform = '';
-        }, 300);
-        
-        // Si completó todas
+        setTimeout(() => { flowerDiv.style.transform = ''; }, 300);
+
         if (floresTocadas === totalFlores) {
             setTimeout(() => {
-                messageText.textContent = "🌼 Has tocado todas las flores... y solo quiero decirte que te aprecio bastante 🌼";
+                messageText.textContent = "🌼 Has tocado todas las flores... y solo quiero decirte que te quiero mas de lo que puedas imaginar 🌼";
                 messageIcon.textContent = "💛";
                 messageBox.classList.add('show');
                 crearLluviaDePetales();
             }, 500);
         }
     } else {
-        // Si ya completó todas, solo animar sin cambiar progreso
         flowerDiv.style.transform = 'scale(1.3)';
-        setTimeout(() => {
-            flowerDiv.style.transform = '';
-        }, 300);
+        setTimeout(() => { flowerDiv.style.transform = ''; }, 300);
     }
 }
 
@@ -217,7 +238,7 @@ function crearLluviaDePetales() {
     for (let i = 0; i < 40; i++) {
         setTimeout(() => {
             const petalo = document.createElement('div');
-            petalo.innerHTML = '🌼';
+            petalo.textContent = '🌼';
             petalo.style.position = 'fixed';
             petalo.style.left = Math.random() * 100 + '%';
             petalo.style.top = '-10%';
@@ -228,10 +249,8 @@ function crearLluviaDePetales() {
             petalo.style.pointerEvents = 'none';
             petalo.style.filter = 'drop-shadow(0 0 10px gold)';
             document.body.appendChild(petalo);
-            
-            setTimeout(() => {
-                petalo.remove();
-            }, 10000);
+
+            setTimeout(() => petalo.remove(), 10000);
         }, i * 150);
     }
 }
